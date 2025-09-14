@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Reward Tracker</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RewardTracker">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(console.error);
+      });
+    }
+  </script>
+  <style>
+/* Mobile-first layout + iOS safe areas */
+:root{
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --max-width: 680px;
+}
+html,body{height:100%;margin:0;padding:0;background:#000;color:#eee;-webkit-font-smoothing:antialiased}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif; line-height:1.4}
+.app{min-height:calc(var(--vh, 1vh)*100); background:#000;}
+.container{margin:0 auto; max-width:var(--max-width);
+  padding: calc(16px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));}
+h1{font-size:clamp(22px, 3.5vw, 32px); margin:0 0 8px}
+h2{font-size:clamp(18px, 3vw, 24px); margin:16px 0 8px}
+p, label, input, button{font-size:clamp(14px, 2.6vw, 16px)}
+*{box-sizing:border-box}
+img, canvas, svg, video{max-width:100%; height:auto; display:block}
+.wide {width: min(520px, 100%); margin-inline:auto}
+.stack{display:grid; gap:12px}
+.row{display:flex; gap:10px; flex-wrap:wrap}
+.btn{display:inline-flex; align-items:center; justify-content:center;
+  width:100%; max-width:420px; height:48px; border-radius:12px; border:0;
+  background:#1c1c1e; color:#fff; cursor:pointer;
+  transition:transform .06s ease, background .2s ease;}
+.btn:active{transform:translateY(1px); background:#2a2a2d}
+input[type="number"], input[type="text"]{
+  width:100%; max-width:420px; height:48px; border-radius:10px; border:1px solid #2a2a2d;
+  background:#0f0f10; color:#fff; padding:0 14px; outline:none;}
+.card{background:#0b0b0c; border:1px solid #1b1b1d; border-radius:16px; padding:14px}
+@media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important}}
+</style>
+</head>
+<body>
+  <div class="app">
+    <main class="container">
+      <!-- BEGIN: Original content wrapped for mobile -->
+      <div class="app" id="app">
+  <header>
+    <h1 id="headerTitle">Lv 1 — Initiate</h1>
+    <div class="controls">
+      <input type="date" id="datePick" class="input"/>
+      <button id="todayBtn" class="btn-ghost">Today</button>
+      <button id="clearDay" class="btn-ghost">Clear Day</button>
+      <button id="wipeAll" class="btn-ghost">Wipe All</button>
+
+      <!-- NEW: Export / Import & Theme -->
+      <button id="exportBtn" title="Download your progress as JSON">Export</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none"/>
+      <button id="importBtn" class="btn-ghost" title="Import a previously exported JSON">Import</button>
+
+      <select id="themePick" class="input" title="Accent theme">
+        <option value="emerald" selected>Emerald</option>
+        <option value="cyan">Cyan</option>
+        <option value="violet">Violet</option>
+        <option value="amber">Amber</option>
+        <option value="rose">Rose</option>
+        <option value="blue">Blue</option>
+        <option value="mono">Monochrome</option>
+      </select>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="between">
+        <div>
+          <div class="muted">Selected day</div>
+          <div id="prettyDate" class="big">—</div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">Level · Title</div>
+          <div class="big"><span id="lvl">1</span> · <span id="rank">Initiate</span></div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <label class="muted">Total XP for this day</label>
+        <input id="dayXp" class="input" type="number" min="0" step="1" style="width:160px" placeholder="0"/>
+        <button id="saveDay">Save</button>
+      </div>
+
+      <div class="between" style="margin-top:10px">
+        <div><span class="muted">All-time XP</span><div class="big" id="allTime">0</div></div>
+        <div><span class="muted">XP to next level</span><div class="big" id="toNext">1,250</div></div>
+      </div>
+
+      <div class="progress" style="margin-top:8px; position:relative">
+        <span id="bar"></span>
+        <div class="runePulse" id="rune"></div>
+      </div>
+
+      <!-- Idle modern dragon (monochrome outline with rim glow) -->
+      <div class="dragon-wrap">
+        <div class="idle" aria-hidden="true">
+          <svg viewBox="0 0 560 200">
+            <defs>
+              <linearGradient id="idleStroke" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#eaeaea"/>
+                <stop offset="100%" stop-color="#cfcfcf"/>
+              </linearGradient>
+            </defs>
+            <g class="head rim" fill="none" stroke="url(#idleStroke)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".98">
+              <!-- cleaner, modern silhouette -->
+              <path d="M88 104 L116 68 L152 56 L188 64 L210 86 L214 108 L198 134 L162 144 L126 126 L96 108 Z"/>
+              <!-- horns -->
+              <path d="M110 58 L92 20 L130 44"/>
+              <path d="M126 56 L110 16 L144 42"/>
+              <!-- brow & cheek -->
+              <path d="M146 84 l18 -6 l12 3"/>
+              <!-- eye + nostril -->
+              <circle class="eye" cx="162" cy="86" r="1.2" fill="#eaeaea"/>
+              <circle class="nostril" cx="172" cy="102" r="1.2" fill="#eaeaea"/>
+              <!-- jaw line -->
+              <path d="M164 110 L214 116"/>
+            </g>
+          </svg>
+        </div>
+        <!-- Level-up blast dragon (foreground) -->
+        <div class="dragon" id="dragon">
+          <svg viewBox="0 0 560 200" aria-hidden="true">
+            <defs>
+              <linearGradient id="gAccent" x1="0" y1="0" x2="1" y2="0">
+                <stop id="s1" offset="0%" stop-color="var(--pri-1)">
+                  <animate attributeName="offset" values="0%;10%;0%" dur="2s" repeatCount="indefinite"/>
+                </stop>
+                <stop id="s2" offset="100%" stop-color="var(--pri-2)">
+                  <animate attributeName="offset" values="100%;90%;100%" dur="2s" repeatCount="indefinite"/>
+                </stop>
+              </linearGradient>
+              <filter id="fireDistort" x="-10%" y="-20%" width="140%" height="160%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.008 0.04" numOctaves="2" seed="7" result="noise">
+                  <animate attributeName="baseFrequency" values="0.008 0.04; 0.012 0.06; 0.008 0.04" dur="1.6s" repeatCount="indefinite"/>
+                </feTurbulence>
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="8" xChannelSelector="R" yChannelSelector="G">
+                  <animate attributeName="scale" values="8;12;8" dur="1.6s" repeatCount="indefinite"/>
+                </feDisplacementMap>
+              </filter>
+            </defs>
+
+            <!-- Monochrome outline -->
+            <g fill="none" stroke="#eaeaea" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".97" class="rim">
+              <path d="M88 104 L116 68 L152 56 L188 64 L210 86 L214 108 L198 134 L162 144 L126 126 L96 108 Z"/>
+              <path d="M110 58 L92 20 L130 44"/>
+              <path d="M126 56 L110 16 L144 42"/>
+              <path d="M146 84 l18 -6 l12 3"/>
+              <circle cx="162" cy="86" r="1.2" fill="#eaeaea"/>
+              <circle cx="172" cy="102" r="1.1" fill="#eaeaea"/>
+              <path d="M164 110 L214 116" />
+            </g>
+
+            <!-- Breath -->
+            <g filter="url(#fireDistort)">
+              <path class="flameGlow" d="M218 116 C 266 102, 326 102, 386 116 C 434 130, 480 130, 528 116" />
+              <path class="flameCore" d="M218 120 C 276 108, 328 108, 380 120 C 434 134, 482 132, 542 120" />
+              <path class="flameCore" stroke-width="3.5" d="M242 110 C 272 96, 298 92, 326 100" />
+              <path class="flameCore" stroke-width="3.5" d="M290 126 C 322 136, 356 136, 388 126" />
+            </g>
+
+            <g stroke="url(#gAccent)" stroke-width="2" opacity=".9">
+              <path d="M210 114 l10 -6" />
+              <path d="M210 120 l10 6" />
+            </g>
+          </svg>
+          <style>
+            .flameCore, .flameGlow { stroke: url(#gAccent); fill:none; stroke-width:4.5; stroke-dasharray: 110 640; animation: flameFlow 1.8s cubic-bezier(.2,.9,.2,1) forwards; }
+            @keyframes flameFlow { from{ stroke-dashoffset: 160 } to{ stroke-dashoffset: -480 } }
+          </style>
+          <div class="embers" id="embers"></div>
+        </div>
+      </div>
+
+      <!-- Weekly Goal Block -->
+      <div class="card" style="margin-top:10px; background:rgba(255,255,255,.02)">
+        <div class="between">
+          <div>
+            <div class="muted">This week</div>
+            <div class="big" id="weekRange">—</div>
+          </div>
+          <div style="text-align:right">
+            <div class="muted">Goal · Reward</div>
+            <div class="big"><span id="goalLabel">—</span> · <span id="rewardLabel">—</span></div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:8px">
+          <input id="goalInput" class="input" type="number" min="0" step="50" style="width:140px" placeholder="Weekly XP goal"/>
+          <input id="rewardInput" class="input" type="text" style="width:260px" placeholder="Reward"/>
+          <button id="saveGoal">Save Goal</button>
+          <span class="muted" id="goalHint">Saved per device</span>
+        </div>
+
+        <div class="between" style="margin-top:10px">
+          <div><span class="muted">Week XP</span><div class="big" id="weekXp">0</div></div>
+          <div><span class="muted">Progress</span><div class="big"><span id="weekPct">0%</span></div></div>
+        </div>
+        <div class="mini" style="margin-top:8px"><span id="weekBar"></span></div>
+        <div class="rewardFX" id="rewardFX"></div>
+        <div class="muted" style="margin-top:8px">Tip: set a realistic target. When the bar hits 100%, claim your reward.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>History (newest first)</h3>
+      <div class="between" style="margin-bottom:6px"><div class="muted">Days logged:</div><div class="muted"><b id="daysCount">0</b></div></div>
+      <div id="history" class="list"></div>
+
+      <h3>Knight Titles</h3>
+      <div id="ranks" class="list"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function(){
+  // Titles with Dragon Slayer arc (unchanged)
+  const TITLES = [
+    "Initiate","Page","Squire","Armsman","Yeoman","Vanguard","Shieldbearer","Outrider","Bannerman","Man-at-Arms",
+    "Lancer","Dragoon","Sergeant-at-Arms","Warder","Castellan’s Aide","Knight-Aspirant","Knight-Probation","Knight","Knight-Errant","Knight of the Spur",
+    "Knight Banneret","Knight Protector","Knight Captain","Knight Lieutenant","Knight Commander","Knight Champion","Knight Marshal","Knight Justiciar","Knight Paladin","Knight Templar",
+    "Knight of the Iron","Knight of the Silver","Knight of the Gold","Knight of the Azure","Knight of the Onyx",
+    "Wyrmsbane","Drakehunter","Dragonsbane Knight","Wyrmguard Captain","Sky-Dragon Slayer",
+    "Elder Wyrmscourge","Dragonscourge Marshal","Dragonspear Lord","High Dragon Slayer","Grand Dragonsbane",
+    "Elder Dragonsbane","Wyrmreaver","Drakewarden","Dragonsunder Champion","Dragonlord Sovereign"
+  ];
+
+  /* Storage keys (kept identical to user's original so their progress carries over) */
+  const KEY = "xp.level.1250.v1";
+  const GOAL_KEY = "xp.weekly.goal.v1";
+  const GOAL_CELEB_KEY = "xp.weekly.celebrated.v1";
+  const PER_LEVEL = 1250;
+
+  /* THEME handling (monochrome base, switchable accents) */
+  const THEMES = {
+    emerald: { pri1:"#7CFF6B", pri2:"#B8FF9F", sec1:"#d5ffe6", sec2:"#9bffc3", rim:"rgba(124,255,107,.25)" },
+    cyan:    { pri1:"#66E3FF", pri2:"#B4F2FF", sec1:"#DDF8FF", sec2:"#A9EEFF", rim:"rgba(102,227,255,.25)" },
+    violet:  { pri1:"#C6A2FF", pri2:"#E6D6FF", sec1:"#F1E9FF", sec2:"#D8C4FF", rim:"rgba(198,162,255,.25)" },
+    amber:   { pri1:"#FFC658", pri2:"#FFE399", sec1:"#FFF3D1", sec2:"#FFE7AA", rim:"rgba(255,198,88,.25)" },
+    rose:    { pri1:"#FF7CA3", pri2:"#FFC1D2", sec1:"#FFE0EA", sec2:"#FFC9DA", rim:"rgba(255,124,163,.28)" },
+    blue:    { pri1:"#7CA6FF", pri2:"#BBD1FF", sec1:"#E3EBFF", sec2:"#C9D8FF", rim:"rgba(124,166,255,.25)" },
+    mono:    { pri1:"#cfcfcf", pri2:"#f0f0f0", sec1:"#dedede", sec2:"#f8f8f8", rim:"rgba(255,255,255,.12)" },
+  };
+  function applyTheme(name){
+    const t = THEMES[name] || THEMES.emerald;
+    const r = document.documentElement.style;
+    r.setProperty('--pri-1', t.pri1);
+    r.setProperty('--pri-2', t.pri2);
+    r.setProperty('--sec-1', t.sec1);
+    r.setProperty('--sec-2', t.sec2);
+    r.setProperty('--rimGlowColor', t.rim);
+  }
+
+  function load(){ try { return JSON.parse(localStorage.getItem(KEY)) || { days:{}, lastLvl:1 }; } catch(e){ return {days:{}, lastLvl:1}; } }
+  function save(db){ localStorage.setItem(KEY, JSON.stringify(db)); }
+  function sumAll(db){ return Object.values(db.days).reduce((a,b)=>a+(b?.xp||0),0); }
+  function levelFromTotal(total){ return Math.max(1, Math.min(50, Math.floor(total / PER_LEVEL) + 1)); }
+  function levelStats(total){
+    const lvl = levelFromTotal(total);
+    const into = total % PER_LEVEL;
+    const toNext = (lvl >= 50) ? 0 : (PER_LEVEL - into);
+    const pct = (lvl >= 50) ? 1 : (into / PER_LEVEL);
+    return {lvl, toNext, pct};
+  }
+
+  const headerTitle = document.getElementById("headerTitle");
+  const datePick = document.getElementById("datePick");
+  const todayBtn = document.getElementById("todayBtn");
+  const clearDayBtn = document.getElementById("clearDay");
+  const wipeAllBtn = document.getElementById("wipeAll");
+  const prettyDate = document.getElementById("prettyDate");
+  const dayXp = document.getElementById("dayXp");
+  const saveDay = document.getElementById("saveDay");
+  const allTimeEl = document.getElementById("allTime");
+  const daysCount = document.getElementById("daysCount");
+  const toNextEl = document.getElementById("toNext");
+  const bar = document.getElementById("bar");
+  const rune = document.getElementById("rune");
+  const lvlEl = document.getElementById("lvl");
+  const rankEl = document.getElementById("rank");
+  const history = document.getElementById("history");
+  const ranks = document.getElementById("ranks");
+  const dragon = document.getElementById("dragon");
+  const embers = document.getElementById("embers");
+  const exportBtn = document.getElementById("exportBtn");
+  const importBtn = document.getElementById("importBtn");
+  const importFile = document.getElementById("importFile");
+  const themePick = document.getElementById("themePick");
+
+  // Weekly goal elements
+  const goalInput = document.getElementById('goalInput');
+  const rewardInput = document.getElementById('rewardInput');
+  const saveGoal = document.getElementById('saveGoal');
+  const goalLabel = document.getElementById('goalLabel');
+  const rewardLabel = document.getElementById('rewardLabel');
+  const weekRange = document.getElementById('weekRange');
+  const weekXpEl = document.getElementById('weekXp');
+  const weekPct = document.getElementById('weekPct');
+  const weekBar = document.getElementById('weekBar');
+
+  // Audio: celebratory chime + subtle rune plink
+  let acx = null, master = null;
+  function ensureAudio(){
+    if(!acx){
+      acx = new (window.AudioContext || window.webkitAudioContext)();
+      master = acx.createGain(); master.gain.value = 1.2;
+      master.connect(acx.destination);
+    }
+  }
+  function now(){ return acx?acx.currentTime:0; }
+  function playChime(){
+    if(!acx) return;
+    const t0 = now();
+    [659.25, 783.99, 987.77].forEach((f,i)=>{
+      const o = acx.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(f, t0);
+      const g = acx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.5/(i+0.9), t0+0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0+0.9);
+      o.connect(g).connect(master);
+      o.start(t0+0.02*i); o.stop(t0+0.92);
+    });
+  }
+
+  // Weekly reward audio
+  function playReward(){
+    if(!acx) return;
+    const t0 = now();
+    const notes = [392.00, 523.25, 659.25, 784.00];
+    notes.forEach((f,i)=>{
+      const o = acx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f, t0 + 0.02*i);
+      const g = acx.createGain(); g.gain.setValueAtTime(0.0001, t0 + 0.02*i);
+      g.gain.exponentialRampToValueAtTime(0.6/(i+0.8), t0 + 0.06 + 0.02*i);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9 + 0.02*i);
+      const lpf = acx.createBiquadFilter(); lpf.type='lowpass'; lpf.frequency.value = 2400 - i*200;
+      o.connect(lpf).connect(g).connect(master);
+      o.start(t0 + 0.02*i); o.stop(t0 + 1.0 + 0.02*i);
+    });
+    // Soft drum
+    const bufferSize = 0.2 * acx.sampleRate;
+    const buffer = acx.createBuffer(1, Math.max(1, Math.floor(bufferSize)), acx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i=0;i<data.length;i++){ data[i] = (Math.random()*2-1) * (1 - i/data.length); }
+    const noise = acx.createBufferSource(); noise.buffer = buffer;
+    const ng = acx.createGain(); ng.gain.setValueAtTime(0.001, t0);
+    ng.gain.exponentialRampToValueAtTime(0.35, t0 + 0.02);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+    const hp = acx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380;
+    noise.connect(hp).connect(ng).connect(master);
+    noise.start(t0); noise.stop(t0 + 0.3);
+  }
+
+  // Reward confetti animation around weekly mini bar
+  function rewardCelebrate(){
+    const fx = document.getElementById('rewardFX');
+    if(!fx) return;
+    fx.innerHTML = "";
+    const count = 42;
+    for(let i=0;i<count;i++){
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      const x = (Math.random()*100);
+      const drift = (Math.random()*120 - 60);
+      const rot = (Math.random()*160 - 80);
+      c.style.left = `calc(${x}% - 3px)`;
+      c.style.top = `-6px`;
+      fx.appendChild(c);
+      c.animate([
+        {opacity:0, transform:`translateY(0px) rotate(0deg)`},
+        {opacity:1, offset:.15},
+        {opacity:0, transform:`translate(${drift}px, -60px) rotate(${rot}deg)`}
+      ], {duration: 1200 + Math.random()*400, easing:"cubic-bezier(.2,.9,.2,1)", fill:"forwards", delay: Math.random()*180});
+      setTimeout(()=> c.remove(), 2000);
+    }
+    const mini = fx.previousElementSibling; // the .mini bar
+    if(mini && !mini.classList.contains('goalPulse')){
+      mini.classList.add('goalPulse');
+      setTimeout(()=> mini.classList.remove('goalPulse'), 1300);
+    }
+  }
+
+  function playRune(){
+    if(!acx) return;
+    const t0 = now();
+    const o = acx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(520, t0);
+    const g = acx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.22, t0+0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0+0.25);
+    const lpf = acx.createBiquadFilter(); lpf.type='lowpass'; lpf.frequency.value=1400;
+    o.connect(lpf).connect(g).connect(master);
+    o.start(t0); o.stop(t0+0.28);
+  }
+
+  function embersBurst(){
+    embers.innerHTML = "";
+    const baseX = 218, baseY = 120; // mouth area
+    for(let i=0;i<40;i++){
+      const e = document.createElement("div");
+      e.className = "ember";
+      const dx = 120 + Math.random()*220;
+      const dy = (Math.random()*80 - 40);
+      const delay = 20 + Math.random()*220;
+      e.style.left = baseX+"px";
+      e.style.top = baseY+"px";
+      embers.appendChild(e);
+      e.animate([
+        {opacity:0, transform:'translate(0,0) scale(.6)'},
+        {opacity:1, offset:.2},
+        {opacity:0, transform:`translate(${dx}px, ${dy}px) scale(1.15)`}
+      ], {duration:1400, delay, easing:"cubic-bezier(.2,.9,.2,1)", fill:"forwards"});
+      setTimeout(()=> e.remove(), 1600+delay);
+    }
+  }
+
+  function showDragon(){
+    dragon.classList.remove("active");
+    void dragon.offsetWidth;
+    dragon.classList.add("active");
+    embersBurst();
+  }
+
+  function countDays(db){ return Object.values(db.days).filter(d => (d?.xp||0) > 0).length; }
+
+  function setDate(dateStr){
+    datePick.value = dateStr;
+    prettyDate.textContent = new Date(dateStr+"T00:00:00").toLocaleDateString();
+    const db = load();
+    dayXp.value = (db.days[dateStr]?.xp || 0);
+    render(false);
+  }
+
+  function setDayXP(dateStr, xpVal){
+    const db = load();
+    if(!db.days[dateStr]) db.days[dateStr] = {xp:0};
+    db.days[dateStr].xp = Math.max(0, parseInt(xpVal||0,10));
+    save(db);
+    render(true);
+  }
+
+  function clearDay(dateStr){
+    const db = load();
+    if(db.days[dateStr]) db.days[dateStr].xp = 0;
+    save(db); render(false);
+  }
+
+  function weekInfo(date){
+    const d = new Date(date+"T00:00:00");
+    const day = d.getDay(); // 0 Sun .. 6 Sat
+    const diffToMon = (day===0? -6 : 1 - day); // Monday start
+    const monday = new Date(d); monday.setDate(d.getDate()+diffToMon);
+    const sunday = new Date(monday); sunday.setDate(monday.getDate()+6);
+    const fmt = (x)=> x.toLocaleDateString();
+    return { start: monday.toISOString().slice(0,10), end: sunday.toISOString().slice(0,10), label: `${fmt(monday)} – ${fmt(sunday)}` };
+  }
+
+  function sumWeek(db, startISO, endISO){
+    let sum = 0;
+    const cur = new Date(startISO+"T00:00:00");
+    const end = new Date(endISO+"T00:00:00");
+    while(cur <= end){
+      const k = cur.toISOString().slice(0,10);
+      sum += (db.days[k]?.xp || 0);
+      cur.setDate(cur.getDate()+1);
+    }
+    return sum;
+  }
+
+  function loadGoal(){
+    try{ return JSON.parse(localStorage.getItem(GOAL_KEY)) || { goal:0, reward:"" }; }
+    catch(e){ return {goal:0, reward:""}; }
+  }
+  function saveGoalObj(obj){ localStorage.setItem(GOAL_KEY, JSON.stringify(obj)); }
+
+  function getWeeklyCelebrated(){ try{ return JSON.parse(localStorage.getItem(GOAL_CELEB_KEY)) || { lastWeekStart:null }; } catch(e){ return { lastWeekStart:null }; } }
+  function setWeeklyCelebrated(startISO){ localStorage.setItem(GOAL_CELEB_KEY, JSON.stringify({ lastWeekStart:startISO })); }
+
+  function render(celebrate){
+    const db = load();
+    const total = sumAll(db);
+    const {lvl, toNext, pct} = levelStats(total);
+
+    if(typeof db.lastLvl !== "number") db.lastLvl = 1;
+
+    allTimeEl.textContent = total.toLocaleString();
+    daysCount.textContent = countDays(db);
+    toNextEl.textContent = (lvl >= 50 ? 0 : toNext).toLocaleString();
+    bar.style.width = Math.max(4, Math.round(pct*100)) + "%";
+    lvlEl.textContent = lvl;
+    const title = TITLES[Math.max(0, Math.min(TITLES.length-1, lvl-1))];
+    rankEl.textContent = title;
+    headerTitle.textContent = `Lv ${lvl} — ${title}`;
+
+    // Level-up celebration vs subtle rune feedback
+    if(celebrate){
+      ensureAudio();
+      if(db.lastLvl < lvl){
+        playChime();
+        showDragon();
+      } else {
+        rune.classList.remove('active');
+        void rune.offsetWidth;
+        rune.classList.add('active');
+        playRune();
+      }
+    }
+    db.lastLvl = lvl; save(db);
+
+    // History
+    const entries = Object.entries(db.days)
+      .filter(([,v]) => (v?.xp||0) >= 0)
+      .sort((a,b)=> a[0]<b[0]?1:-1);
+    history.innerHTML = entries.map(([date,val])=>{
+      const xp = (val?.xp||0);
+      return `<div class="between" style="padding:10px 0; border-bottom:1px solid var(--line)">
+        <span class="muted">${new Date(date+"T00:00:00").toLocaleDateString()}</span>
+        <b style="color:var(--pri-1)">+${xp.toLocaleString()} XP</b>
+      </div>`;
+    }).join("") || `<div class="muted" style="padding:12px 0">No entries yet — log your first day above.</div>`;
+
+    // Titles
+    ranks.innerHTML = TITLES.map((t,i)=>{
+      const num = i+1;
+      const reached = num <= lvl;
+      const tag = reached ? `<span class="pill">Unlocked</span>` : `<span class="muted">Locked</span>`;
+      return `<div class="between" style="padding:10px 0; border-bottom:1px solid var(--line)">
+        <div><b style="color:${reached ? 'var(--pri-1)' : 'var(--ink)'}">Lv ${num}</b> — ${t}</div>
+        ${tag}
+      </div>`;
+    }).join("");
+
+    // Weekly goal rendering
+    const g = loadGoal();
+    const todayISO = datePick.value || new Date().toISOString().slice(0,10);
+    const wk = weekInfo(todayISO);
+    weekRange.textContent = wk.label;
+    goalLabel.textContent = g.goal ? `${g.goal.toLocaleString()} XP` : '—';
+    rewardLabel.textContent = g.reward || '—';
+
+    const wsum = sumWeek(db, wk.start, wk.end);
+    weekXpEl.textContent = wsum.toLocaleString();
+    let pctNum = 0;
+    if(g.goal && g.goal>0){ pctNum = Math.min(100, Math.round((wsum/g.goal)*100)); }
+    weekPct.textContent = `${pctNum}%`;
+    weekBar.style.width = `${Math.max(2,pctNum)}%`;
+    if(g.goal>0 && wsum>=g.goal){
+      weekPct.classList.add('ok'); weekPct.classList.remove('warn');
+      // Trigger weekly reward celebration ONCE per week
+      const celeb = getWeeklyCelebrated();
+      if(celeb.lastWeekStart !== wk.start){
+        ensureAudio(); playReward(); rewardCelebrate(); setWeeklyCelebrated(wk.start);
+      }
+    } else if(g.goal>0 && pctNum<50){
+      weekPct.classList.add('warn'); weekPct.classList.remove('ok');
+    } else {
+      weekPct.classList.remove('ok','warn');
+    }
+  }
+
+  // ---- Export / Import ----
+  function exportData(){
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        [KEY]: JSON.parse(localStorage.getItem(KEY) || '{"days":{},"lastLvl":1}'),
+        [GOAL_KEY]: JSON.parse(localStorage.getItem(GOAL_KEY) || '{"goal":0,"reward":""}'),
+        [GOAL_CELEB_KEY]: JSON.parse(localStorage.getItem(GOAL_CELEB_KEY) || '{"lastWeekStart":null}'),
+        theme: localStorage.getItem('xp.theme') || 'emerald'
+      }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+    a.href = url;
+    a.download = `xp-save-${ts}.json`;
+    a.click();
+    setTimeout(()=> URL.revokeObjectURL(url), 2500);
+  }
+
+  function importDataFile(file){
+    const reader = new FileReader();
+    reader.onload = function(){
+      try{
+        const obj = JSON.parse(reader.result);
+        if(!obj || !obj.data) throw new Error("Invalid file");
+        if(obj.data[KEY]) localStorage.setItem(KEY, JSON.stringify(obj.data[KEY]));
+        if(obj.data[GOAL_KEY]) localStorage.setItem(GOAL_KEY, JSON.stringify(obj.data[GOAL_KEY]));
+        if(obj.data[GOAL_CELEB_KEY]) localStorage.setItem(GOAL_CELEB_KEY, JSON.stringify(obj.data[GOAL_CELEB_KEY]));
+        if(obj.data.theme){
+          localStorage.setItem('xp.theme', obj.data.theme);
+          themePick.value = obj.data.theme;
+          applyTheme(obj.data.theme);
+        }
+        alert("Import successful!");
+        render(false);
+      }catch(e){
+        console.error(e);
+        alert("Import failed. Is this the correct export file?");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Init & Events
+  const today = new Date().toISOString().slice(0,10);
+  datePick.value = today; setDate(today);
+
+  todayBtn.onclick = ()=> setDate(new Date().toISOString().slice(0,10));
+  datePick.onchange = ()=> setDate(datePick.value);
+  saveDay.onclick = ()=> { ensureAudio(); setDayXP(datePick.value, dayXp.value); };
+  dayXp.addEventListener("keydown", (e)=>{ if(e.key === "Enter"){ ensureAudio(); setDayXP(datePick.value, dayXp.value); } });
+  dayXp.addEventListener("blur", ()=> { ensureAudio(); setDayXP(datePick.value, dayXp.value); });
+  clearDayBtn.onclick = ()=> { if(confirm("Clear XP for this day?")) clearDay(datePick.value); };
+  wipeAllBtn.onclick = ()=> { if(confirm("Wipe ALL XP data?")) { localStorage.removeItem(KEY); location.reload(); } };
+
+  // Goal controls
+  (function initGoal(){
+    const g = loadGoal();
+    goalInput.value = g.goal || '';
+    rewardInput.value = g.reward || '';
+  })();
+  saveGoal.onclick = ()=>{
+    const g = { goal: Math.max(0, parseInt(goalInput.value||0,10)), reward: (rewardInput.value||'').trim() };
+    saveGoalObj(g);
+    render(false);
+  };
+
+  // Theme init
+  const savedTheme = localStorage.getItem('xp.theme') || 'emerald';
+  themePick.value = savedTheme;
+  applyTheme(savedTheme);
+  themePick.onchange = ()=>{
+    const val = themePick.value;
+    localStorage.setItem('xp.theme', val);
+    applyTheme(val);
+  };
+
+  // Export / Import init
+  exportBtn.onclick = exportData;
+  importBtn.onclick = ()=> importFile.click();
+  importFile.onchange = ()=>{
+    if(importFile.files && importFile.files[0]) importDataFile(importFile.files[0]);
+    importFile.value = "";
+  };
+
+  // First render
+  render(false);
+})();
+</script>
+      <!-- END: Original content -->
+    </main>
+  </div>
+
+  <script>
+// iOS Safari 100vh fix
+function setVh(){
+  document.documentElement.style.setProperty('--vh', (window.innerHeight * 0.01) + 'px');
+}
+window.addEventListener('resize', setVh);
+window.addEventListener('orientationchange', setVh);
+setVh();
+</script>
+  <script>
+    // Prime audio after user gesture (iOS autoplay policy)
+    let audioReady=false;
+    function userPrimeAudio(){
+      if (audioReady) return;
+      audioReady = true;
+    }
+    document.addEventListener('touchend', userPrimeAudio, { once:true });
+    document.addEventListener('click', userPrimeAudio, { once:true });
+  </script>
+</body>
+</html>
